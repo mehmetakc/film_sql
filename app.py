@@ -1,11 +1,12 @@
 import streamlit as st
 import sqlite3
 import pandas as pd
+import math
 from datetime import datetime
 
 # --- SAYFA AYARLARI ---
 st.set_page_config(
-    page_title="SineSQL V2 | Son 30 Yılın Film Arşivi & SQL Öneri Platformu",
+    page_title="SineSQL V2 | 5000+ Film Arşivi & SQL Öneri Platformu",
     page_icon="🎬",
     layout="wide",
     initial_sidebar_state="expanded"
@@ -66,7 +67,7 @@ st.markdown("""
         margin-bottom: 4px;
     }
     .movie-title {
-        font-size: 1.18rem;
+        font-size: 1.15rem;
         font-weight: 800;
         color: #ffffff;
     }
@@ -86,10 +87,14 @@ st.markdown("""
         margin-bottom: 8px;
     }
     .movie-desc {
-        font-size: 0.87rem;
+        font-size: 0.86rem;
         color: #d4d4d8;
         line-height: 1.48;
         margin-bottom: 10px;
+        display: -webkit-box;
+        -webkit-line-clamp: 3;
+        -webkit-box-orient: vertical;
+        overflow: hidden;
     }
     .badge-row {
         display: flex;
@@ -181,33 +186,7 @@ st.markdown("""
 </style>
 """, unsafe_allow_html=True)
 
-# --- VERİTABANI MİMARİSİ (V2.1 - 3NF + TRIGGER + VIEW + OYUNCU PROFİL MİGRASYONU) ---
 DB_PATH = "film_oneri_v2.db"
-
-OYUNCU_PROFILLERI = {
-    "Leonardo DiCaprio": (1974, "ABD", "Titanic, Başlangıç (Inception) ve Diriliş (The Revenant) gibi başyapıtlarla tanınan Akademi Ödüllü Amerikalı aktör ve yapımcı.", "🏆 1 Oscar Ödülü (The Revenant), 3 Altın Küre"),
-    "Cillian Murphy": (1976, "İrlanda", "Oppenheimer filmindeki J. Robert Oppenheimer performansı ve Peaky Blinders dizisindeki Thomas Shelby rolüyle tanınan İrlandalı aktör.", "🏆 1 Oscar Ödülü (Oppenheimer), 1 BAFTA"),
-    "Christian Bale": (1974, "İngiltere", "Roller için geçirdiği radikal fiziksel dönüşümlerle tanınan, Kara Şövalye üçlemesi ve Prestij filmlerinin yıldızı İngiliz aktör.", "🏆 1 Oscar Ödülü (The Fighter), 2 Altın Küre"),
-    "Heath Ledger": (1979, "Avustralya", "The Dark Knight filmindeki ikonik Joker performansıyla sinema tarihine adını altın harflerle yazdıran Avustralyalı aktör.", "🏆 Ölümünden Sonra Oscar Ödülü (The Dark Knight)"),
-    "Matthew McConaughey": (1969, "ABD", "Yıldızlararası (Interstellar) ve Sınırsızlar Kulübü (Dallas Buyers Club) filmlerindeki derin karakter oyunculuğuyla öne çıkan aktör.", "🏆 1 Oscar Ödülü, 1 Altın Küre"),
-    "Timothée Chalamet": (1995, "ABD / Fransa", "Dune serisindeki Paul Atreides rolüyle modern bilim kurgu sinemasının en dikkat çeken genç kuşak başrol oyuncularından.", "🏆 2 Oscar Adaylığı, SAG Ödülü"),
-    "Keanu Reeves": (1964, "Kanada", "The Matrix serisindeki Neo ve John Wick karakterleriyle aksiyon ve bilim kurgu sinemasının kült isimlerinden biri.", "🏆 MTV En İyi Dövüş & Erkek Oyuncu Ödülleri"),
-    "Brad Pitt": (1963, "ABD", "Dövüş Kulübü (Fight Club), Se7en ve Bir Zamanlar Hollywood'da gibi filmlerle sinema tarihinin en ikonik yıldızlarından.", "🏆 2 Oscar Ödülü (Oyunculuk ve Yapımcılık)"),
-    "Edward Norton": (1969, "ABD", "Dövüş Kulübü, Geçmişin Gölgesinde ve Birdman filmlerindeki yoğun psikolojik performanslarıyla tanınan aktör ve yönetmen.", "🏆 3 Oscar Adaylığı, 1 Altın Küre"),
-    "Russell Crowe": (1964, "Yeni Zelanda", "Gladyatör filmindeki General Maximus rolüyle efsaneleşen, Akıl Oyunları filmiyle de hafızalara kazınan aktör.", "🏆 1 Oscar Ödülü (Gladiator), 2 Altın Küre"),
-    "Elijah Wood": (1981, "ABD", "Yüzüklerin Efendisi üçlemesinde Frodo Baggins karakterine hayat vererek fantastik sinemanın simge isimlerinden biri oldu.", "🏆 SAG En İyi Oyuncu Kadrosu Ödülü"),
-    "Miles Teller": (1987, "ABD", "Whiplash filmindeki hırslı caz davulcusu Andrew Neiman rolüyle eleştirmenlerden tam not alan Amerikalı aktör.", "🏆 BAFTA Yükselen Yıldız Adaylığı"),
-    "J.K. Simmons": (1955, "ABD", "Whiplash filmindeki acımasız müzik eğitmeni Terence Fletcher rolüyle sinema tarihinin en unutulmaz performanslarından birini sergiledi.", "🏆 1 Oscar Ödülü (Whiplash), 1 Altın Küre"),
-    "Haluk Bilginer": (1954, "Türkiye", "Kış Uykusu'ndaki Aydın rolüyle Altın Palmiye kazanan filmde başrol oynayan, Uluslararası Emmy Ödüllü usta Türk tiyatro ve sinema sanatçısı.", "🏆 Uluslararası Emmy En İyi Erkek Oyuncu Ödülü"),
-    "Tom Hardy": (1977, "İngiltere", "Inception, Mad Max: Fury Road ve The Dark Knight Rises filmlerindeki karizmatik ve sert karakterleriyle tanınan İngiliz aktör.", "🏆 1 Oscar Adaylığı, BAFTA Yükselen Yıldız"),
-    "Amy Adams": (1974, "ABD", "Geliş (Arrival) filmindeki dilbilimci Louise Banks performansı başta olmak üzere dram ve bilim kurgu türlerinde öne çıkan aktris.", "🏆 6 Oscar Adaylığı, 2 Altın Küre"),
-    "Ryan Gosling": (1980, "Kanada", "Blade Runner 2049, Drive ve La La Land filmleriyle modern sinemanın en çok yönlü başrol oyuncularından biri.", "🏆 3 Oscar Adaylığı, 1 Altın Küre"),
-    "Song Kang-ho": (1967, "Güney Kore", "Parazit ve İhtiyar Delikanlı yönetmenleriyle çalışmış, Cannes Film Festivali'nde En İyi Erkek Oyuncu ödülü kazanan Güney Koreli usta aktör.", "🏆 Cannes En İyi Erkek Oyuncu Ödülü"),
-    "Joaquin Phoenix": (1974, "ABD", "Joker filmindeki Arthur Fleck ve Gladyatör filmindeki Commodus performanslarıyla metod oyunculuğunun zirvesindeki isimlerden.", "🏆 1 Oscar Ödülü (Joker), 2 Altın Küre"),
-    "Çetin Tekindor": (1945, "Türkiye", "Babam ve Oğlum filmindeki Hüseyin Efendi rolüyle milyonları duygulandıran, Türk tiyatro ve sinemasının duayen ismi.", "🏆 SİYAD & Sadri Alışık En İyi Erkek Oyuncu"),
-    "Tom Hanks": (1956, "ABD", "Yeşil Yol (The Green Mile), Forrest Gump ve Er Ryan'ı Kurtarmak filmleriyle sinema tarihinin en sevilen aktörlerinden.", "🏆 2 Oscar Ödülü, 4 Altın Küre"),
-    "Hugh Jackman": (1968, "Avustralya", "Prestij (The Prestige), Logan ve Sefiller filmlerindeki dramatik ve aksiyon rolleriyle tanınan Avustralyalı aktör.", "🏆 1 Oscar Adaylığı, 1 Altın Küre, 1 Tony")
-}
 
 def get_connection():
     conn = sqlite3.connect(DB_PATH, check_same_thread=False)
@@ -217,19 +196,16 @@ def get_connection():
 def init_db():
     conn = get_connection()
     cur = conn.cursor()
-
     cur.executescript("""
     CREATE TABLE IF NOT EXISTS Yonetmenler (
         YonetmenID INTEGER PRIMARY KEY AUTOINCREMENT,
         AdSoyad TEXT NOT NULL UNIQUE,
         Ulke TEXT
     );
-
     CREATE TABLE IF NOT EXISTS Turler (
         TurID INTEGER PRIMARY KEY AUTOINCREMENT,
         TurAdi TEXT NOT NULL UNIQUE
     );
-
     CREATE TABLE IF NOT EXISTS Oyuncular (
         OyuncuID INTEGER PRIMARY KEY AUTOINCREMENT,
         AdSoyad TEXT NOT NULL UNIQUE,
@@ -238,7 +214,6 @@ def init_db():
         Biyografi TEXT,
         Oduller TEXT
     );
-
     CREATE TABLE IF NOT EXISTS Filmler (
         FilmID INTEGER PRIMARY KEY AUTOINCREMENT,
         Baslik TEXT NOT NULL UNIQUE,
@@ -251,7 +226,6 @@ def init_db():
         OySayisi INTEGER DEFAULT 0,
         FOREIGN KEY (YonetmenID) REFERENCES Yonetmenler(YonetmenID)
     );
-
     CREATE TABLE IF NOT EXISTS FilmTurleri (
         FilmID INTEGER,
         TurID INTEGER,
@@ -259,7 +233,6 @@ def init_db():
         FOREIGN KEY (FilmID) REFERENCES Filmler(FilmID) ON DELETE CASCADE,
         FOREIGN KEY (TurID) REFERENCES Turler(TurID) ON DELETE CASCADE
     );
-
     CREATE TABLE IF NOT EXISTS FilmOyunculari (
         FilmID INTEGER,
         OyuncuID INTEGER,
@@ -267,7 +240,6 @@ def init_db():
         FOREIGN KEY (FilmID) REFERENCES Filmler(FilmID) ON DELETE CASCADE,
         FOREIGN KEY (OyuncuID) REFERENCES Oyuncular(OyuncuID) ON DELETE CASCADE
     );
-
     CREATE TABLE IF NOT EXISTS Puanlamalar (
         PuanID INTEGER PRIMARY KEY AUTOINCREMENT,
         KullaniciAdi TEXT NOT NULL,
@@ -277,7 +249,6 @@ def init_db():
         Tarih TEXT,
         FOREIGN KEY (FilmID) REFERENCES Filmler(FilmID) ON DELETE CASCADE
     );
-
     CREATE TABLE IF NOT EXISTS IzlemeListesi (
         ListeID INTEGER PRIMARY KEY AUTOINCREMENT,
         FilmID INTEGER UNIQUE,
@@ -285,7 +256,6 @@ def init_db():
         EklenmeTarihi TEXT,
         FOREIGN KEY (FilmID) REFERENCES Filmler(FilmID) ON DELETE CASCADE
     );
-
     CREATE TRIGGER IF NOT EXISTS trg_SitePuaniGuncelle_Insert
     AFTER INSERT ON Puanlamalar
     BEGIN
@@ -295,7 +265,6 @@ def init_db():
             OySayisi = (SELECT COUNT(*) FROM Puanlamalar WHERE FilmID = NEW.FilmID)
         WHERE FilmID = NEW.FilmID;
     END;
-
     CREATE TRIGGER IF NOT EXISTS trg_SitePuaniGuncelle_Delete
     AFTER DELETE ON Puanlamalar
     BEGIN
@@ -305,7 +274,6 @@ def init_db():
             OySayisi = (SELECT COUNT(*) FROM Puanlamalar WHERE FilmID = OLD.FilmID)
         WHERE FilmID = OLD.FilmID;
     END;
-
     CREATE VIEW IF NOT EXISTS vw_FilmDetaylari AS
     SELECT 
         F.FilmID,
@@ -323,147 +291,29 @@ def init_db():
     FROM Filmler F
     LEFT JOIN Yonetmenler Y ON F.YonetmenID = Y.YonetmenID;
     """)
-
-    # Mevcut veritabanı için güvenli şema migrasyonu (Oyuncular tablosu sütunları)
-    cur.execute("PRAGMA table_info(Oyuncular)")
-    mevcut_sutunlar = [col[1] for col in cur.fetchall()]
-    for sutun, tip in [("DogumYili", "INTEGER"), ("Ulke", "TEXT"), ("Biyografi", "TEXT"), ("Oduller", "TEXT")]:
-        if sutun not in mevcut_sutunlar:
-            cur.execute(f"ALTER TABLE Oyuncular ADD COLUMN {sutun} {tip}")
-
-    cur.execute("SELECT COUNT(*) FROM Filmler")
-    if cur.fetchone()[0] == 0:
-        yonetmenler = [
-            ("Christopher Nolan", "İngiltere"),
-            ("Denis Villeneuve", "Kanada"),
-            ("Lana & Lilly Wachowski", "ABD"),
-            ("David Fincher", "ABD"),
-            ("Ridley Scott", "İngiltere"),
-            ("Peter Jackson", "Yeni Zelanda"),
-            ("Damien Chazelle", "ABD"),
-            ("Nuri Bilge Ceylan", "Türkiye"),
-            ("George Miller", "Avustralya"),
-            ("Bong Joon-ho", "Güney Kore"),
-            ("Todd Phillips", "ABD"),
-            ("Çağan Irmak", "Türkiye"),
-            ("Martin Scorsese", "ABD"),
-            ("Frank Darabont", "ABD")
-        ]
-        cur.executemany("INSERT INTO Yonetmenler (AdSoyad, Ulke) VALUES (?, ?)", yonetmenler)
-
-        turler = [
-            ("Aksiyon",), ("Macera",), ("Bilim Kurgu",), ("Dram",),
-            ("Gerilim",), ("Suç",), ("Gizem",), ("Tarih",), ("Fantastik",), ("Müzik",)
-        ]
-        cur.executemany("INSERT INTO Turler (TurAdi) VALUES (?)", turler)
-
-        oyuncular = [
-            ("Leonardo DiCaprio",), ("Cillian Murphy",), ("Christian Bale",), ("Heath Ledger",),
-            ("Matthew McConaughey",), ("Timothée Chalamet",), ("Keanu Reeves",), ("Brad Pitt",),
-            ("Edward Norton",), ("Russell Crowe",), ("Elijah Wood",), ("Miles Teller",),
-            ("J.K. Simmons",), ("Haluk Bilginer",), ("Tom Hardy",), ("Amy Adams",),
-            ("Ryan Gosling",), ("Song Kang-ho",), ("Joaquin Phoenix",), ("Çetin Tekindor",),
-            ("Tom Hanks",), ("Hugh Jackman",)
-        ]
-        cur.executemany("INSERT INTO Oyuncular (AdSoyad) VALUES (?)", oyuncular)
-
-        filmler = [
-            ("The Matrix", 1999, 136, 3, "Sıradan bir yazılımcı olan Neo, yaşadığı dünyanın makineler tarafından üretilmiş dev bir simülasyon olduğunu keşfeder.", 8.7),
-            ("Fight Club", 1999, 139, 4, "Uykusuzluk çeken bir ofis çalışanı ile karizmatik sabun satıcısı Tyler Durden'ın yeraltı dövüş kulübü kurması.", 8.8),
-            ("The Green Mile", 1999, 189, 14, "İdam mahkumlarının tutulduğu koğuşta görevli bir gardiyanın doğaüstü iyileştirme gücüne sahip bir mahkumla tanışması.", 8.6),
-            ("Gladiator", 2000, 155, 5, "İhanete uğrayıp ailesi katledilen Romalı general Maximus'un arenada gladyatör olarak imparatora karşı yükselişi.", 8.5),
-            ("Yüzüklerin Efendisi: Kralın Dönüşü", 2003, 201, 6, "Orta Dünya'nın kaderini belirleyecek büyük savaşta Frodo ve Sam'in Tek Yüzük'ü Hüküm Dağı'na ulaştırma mücadelesi.", 9.0),
-            ("Babam ve Oğlum", 2005, 112, 12, "12 Eylül darbesinin ardından küçük oğluyla birlikte Ege'deki baba ocağına dönen bir gazetecinin dokunaklı hikayesi.", 8.2),
-            ("The Prestige", 2006, 130, 1, "19. yüzyıl Londra'sında iki rakip sahne sihirbazının kusursuz illüzyonu yaratmak için girdikleri saplantılı rekabet.", 8.5),
-            ("The Departed", 2006, 151, 13, "Boston polis teşkilatına sızan bir mafya köstebeği ile mafyanın içine sızan gizli bir polisin kimlik savaşı.", 8.5),
-            ("The Dark Knight", 2008, 152, 1, "Batman, Gotham şehrini kaosa sürükleyen anarşist suç dehası Joker ile psikolojik ve fiziksel bir savaşa girer.", 9.0),
-            ("Inception", 2010, 148, 1, "Rüyaların içine girerek bilinçaltından fikir çalan uzman bir hırsızın zihin bükücü son operasyonu.", 8.8),
-            ("Shutter Island", 2010, 138, 13, "1954 yılında izole bir adadaki akıl hastanesinden kaybolan bir hastayı araştıran iki federal polisin gerilimi.", 8.2),
-            ("Interstellar", 2014, 169, 1, "İnsanlığın geleceğini kurtarmak için solucan deliğinden geçerek yeni yaşanabilir gezegenler arayan astronot ekibi.", 8.7),
-            ("Whiplash", 2014, 106, 7, "Genç ve hırslı bir caz davulcusunun, mükemmellik uğruna sınırları zorlayan acımasız eğitmeniyle psikolojik savaşı.", 8.5),
-            ("Kış Uykusu", 2014, 196, 8, "Kapadokya'da otel işleten eski tiyatro oyuncusu Aydın'ın eşi ve çevresiyle derin yüzleşmesi.", 8.0),
-            ("Mad Max: Fury Road", 2015, 120, 9, "Kıyamet sonrası çorak topraklarda tiran Immortan Joe'dan kaçan Furiosa ve Max'in nefes kesen yol savaşı.", 8.1),
-            ("Arrival", 2016, 116, 2, "Dünyaya inen gizemli uzay araçlarının dilini çözmekle görevlendirilen dilbilimci Louise Banks'in zaman algısını değiştiren keşfi.", 7.9),
-            ("Blade Runner 2049", 2017, 164, 2, "Genç bir ödül avcısının toplum düzenini yıkabilecek uzun süredir gömülü kalmış bir sırrı ortaya çıkarması.", 8.0),
-            ("Parazit", 2019, 132, 10, "İşsiz Kim ailesinin varlıklı Park ailesinin hayatına tek tek sızmasıyla başlayan sınıf çatışması ve gerilim.", 8.5),
-            ("Joker", 2019, 122, 11, "Toplum tarafından dışlanan başarısız komedyen Arthur Fleck'in Gotham'ın suç ikonuna dönüşüm hikayesi.", 8.4),
-            ("Oppenheimer", 2023, 180, 1, "Manhattan Projesi kapsamında ilk nükleer silahların geliştirilmesinde başrol oynayan J. Robert Oppenheimer'ın hikayesi.", 8.3),
-            ("Dune: Part Two", 2024, 166, 2, "Paul Atreides, ailesini yok eden komploculara karşı intikam almak için Fremenlerle güçlerini birleştirir.", 8.5)
-        ]
-        cur.executemany("""
-            INSERT INTO Filmler (Baslik, YayinYili, SureDakika, YonetmenID, Ozet, IMDbPuani)
-            VALUES (?, ?, ?, ?, ?, ?)
-        """, filmler)
-
-        film_turleri = [
-            (1, 1), (1, 3), (2, 4), (2, 5), (3, 4), (3, 9), (4, 1), (4, 2), (4, 8),
-            (5, 1), (5, 2), (5, 9), (6, 4), (7, 4), (7, 5), (7, 7), (8, 4), (8, 5), (8, 6),
-            (9, 1), (9, 4), (9, 6), (10, 1), (10, 2), (10, 3), (11, 5), (11, 7),
-            (12, 2), (12, 3), (12, 4), (13, 4), (13, 10), (14, 4), (15, 1), (15, 2), (15, 3),
-            (16, 3), (16, 4), (16, 7), (17, 3), (17, 4), (17, 7), (18, 4), (18, 5),
-            (19, 4), (19, 5), (19, 6), (20, 4), (20, 8), (21, 1), (21, 2), (21, 3)
-        ]
-        cur.executemany("INSERT INTO FilmTurleri (FilmID, TurID) VALUES (?, ?)", film_turleri)
-
-        film_oyunculari = [
-            (1, 7), (2, 8), (2, 9), (3, 21), (4, 10), (4, 19), (5, 11), (6, 20),
-            (7, 3), (7, 22), (8, 1), (9, 3), (9, 4), (10, 1), (10, 15), (11, 1),
-            (12, 5), (13, 12), (13, 13), (14, 14), (15, 15), (16, 16), (17, 17),
-            (18, 18), (19, 19), (20, 2), (21, 6)
-        ]
-        cur.executemany("INSERT INTO FilmOyunculari (FilmID, OyuncuID) VALUES (?, ?)", film_oyunculari)
-
-        puanlamalar = [
-            ("Mehmet Akıcı", 10, 9.6, "Kurgu ve görsel efektler son 30 yılın zirvesi.", "2026-11-20 14:30"),
-            ("Ahmet Yılmaz", 10, 9.2, "Her izleyişte yeni bir detay yakalanıyor.", "2026-11-21 19:15"),
-            ("Mehmet Akıcı", 12, 9.8, "Bilim kurgu ve duygusallığın kusursuz birleşimi.", "2026-11-22 21:00"),
-            ("Zeynep Kaya", 9, 9.5, "Heath Ledger'ın Joker performansı sinema tarihine geçti.", "2026-11-23 18:40"),
-            ("Mehmet Akıcı", 1, 9.4, "1999 yılında sinemada devrim yaratan başyapıt.", "2026-11-24 20:10"),
-            ("Caner Demir", 6, 9.5, "Türk sinemasının en dokunaklı filmi.", "2026-11-25 16:20"),
-            ("Mehmet Akıcı", 7, 9.3, "Finalindeki ters köşe hala aklımda.", "2026-11-25 23:05"),
-            ("Elif Şahin", 5, 9.6, "Fantastik sinemanın tartışmasız kralı.", "2026-11-26 10:15"),
-            ("Burak Öz", 13, 9.1, "Son 15 dakikası nefes aldırmıyor.", "2026-11-26 11:00"),
-            ("Mehmet Akıcı", 21, 9.2, "Ses tasarımı ve çöl atmosferi muazzam.", "2026-11-26 11:20"),
-            ("Selin Arslan", 2, 9.4, "Sisteme ve tüketim kültürüne en sert eleştiri.", "2026-11-26 11:45")
-        ]
-        cur.executemany("""
-            INSERT INTO Puanlamalar (KullaniciAdi, FilmID, Puan, Yorum, Tarih)
-            VALUES (?, ?, ?, ?, ?)
-        """, puanlamalar)
-
-    # Oyuncu biyografi ve ödül bilgilerini mevcut kayıtlara işle
-    for ad_soyad, (d_yil, ulke, biyo, odul) in OYUNCU_PROFILLERI.items():
-        cur.execute("""
-            UPDATE Oyuncular
-            SET DogumYili = COALESCE(DogumYili, ?),
-                Ulke = COALESCE(Ulke, ?),
-                Biyografi = COALESCE(Biyografi, ?),
-                Oduller = COALESCE(Oduller, ?)
-            WHERE AdSoyad = ?
-        """, (d_yil, ulke, biyo, odul, ad_soyad))
-
     conn.commit()
     conn.close()
 
 init_db()
 
 def donem_etiketi(yil):
-    if yil < 2000:
-        return "90'lar Klasiği"
+    if yil < 1980:
+        return "Klasik Dönem"
+    elif yil < 1990:
+        return "80'ler"
+    elif yil < 2000:
+        return "90'lar"
     elif yil < 2010:
         return "2000'ler"
     elif yil < 2020:
         return "2010'lar"
-    return "2020'ler Yeni Nesil"
+    return "2020'ler"
 
 # --- OYUNCU DETAY POP-UP DIALOG PENCERESİ ---
 @st.dialog("🎭 Oyuncu Profili & Filmografi", width="large")
 def oyuncu_detay_goster(oyuncu_adi):
     d_conn = get_connection()
-    oyuncu_df = pd.read_sql_query(
-        "SELECT * FROM Oyuncular WHERE AdSoyad = ?",
-        d_conn, params=[oyuncu_adi]
-    )
+    oyuncu_df = pd.read_sql_query("SELECT * FROM Oyuncular WHERE AdSoyad = ?", d_conn, params=[oyuncu_adi])
 
     if oyuncu_df.empty:
         st.warning("Oyuncu bilgisi bulunamadı.")
@@ -474,7 +324,7 @@ def oyuncu_detay_goster(oyuncu_adi):
     dogum = int(o_row["DogumYili"]) if pd.notna(o_row["DogumYili"]) else "Bilinmiyor"
     yas_metni = f" ({2026 - dogum} yaş)" if isinstance(dogum, int) else ""
     ulke = o_row["Ulke"] if pd.notna(o_row["Ulke"]) and o_row["Ulke"] else "Uluslararası"
-    biyo = o_row["Biyografi"] if pd.notna(o_row["Biyografi"]) and o_row["Biyografi"] else "Bu oyuncu için biyografi bilgisi henüz eklenmemiştir."
+    biyo = o_row["Biyografi"] if pd.notna(o_row["Biyografi"]) and o_row["Biyografi"] else "SineSQL dev arşivinde kayıtlı sinema oyuncusu."
     oduller = o_row["Oduller"] if pd.notna(o_row["Oduller"]) and o_row["Oduller"] else "Öne çıkan sinema performansları"
 
     st.markdown(f"""
@@ -498,7 +348,7 @@ def oyuncu_detay_goster(oyuncu_adi):
         JOIN Oyuncular O ON FO.OyuncuID = O.OyuncuID
         LEFT JOIN Yonetmenler Y ON F.YonetmenID = Y.YonetmenID
         WHERE O.AdSoyad = ?
-        ORDER BY F.YayinYili DESC
+        ORDER BY F.IMDbPuani DESC, F.YayinYili DESC
     """, d_conn, params=[oyuncu_adi])
 
     liste_ids = set(pd.read_sql_query("SELECT FilmID FROM IzlemeListesi", d_conn)["FilmID"].tolist())
@@ -532,8 +382,8 @@ def oyuncu_detay_goster(oyuncu_adi):
 # --- ÜST HERO BANNER ---
 st.markdown("""
 <div class="cinema-hero">
-    <h1>🎬 SİNE<span class="red-accent">SQL</span> V2 • Son 30 Yılın Sinema Arşivi & Sosyal Puanlama Platformu</h1>
-    <p>1996–2026 Seçkisi • Tıklanabilir Oyuncu Profilleri & Filmografi • Canlı Yorum & Otomatik SQL Trigger | <strong>Mehmet Akıcı</strong></p>
+    <h1>🎬 SİNE<span class="red-accent">SQL</span> V2 • Dünya Sinema Arşivi & Kişiselleştirilmiş Öneri Platformu</h1>
+    <p>3NF İlişkisel Veritabanı • Tıklanabilir Oyuncu Filmografileri • Zevk Profili Bazlı Öneri Motoru | <strong>Mehmet Akıcı</strong></p>
 </div>
 """, unsafe_allow_html=True)
 
@@ -548,19 +398,19 @@ with st.sidebar:
     tum_turler = ["Tümü"] + turler_df["TurAdi"].tolist()
     secilen_tur = st.selectbox("🎭 Alt Dal (Tür) Seçin", tum_turler)
 
-    yil_araligi = st.slider("📅 Yayın Yılı Aralığı (Son 30 Yıl)", 1996, 2026, (1996, 2026))
+    yil_araligi = st.slider("📅 Yayın Yılı Aralığı", 1920, 2026, (1980, 2026))
 
     siralama_kriteri = st.radio(
         "📊 Sıralama Ölçütü",
         [
-            "Bizim Site Puanına Göre (Yüksek → Düşük)",
             "IMDb Puanına Göre (Yüksek → Düşük)",
+            "Bizim Site Puanına Göre (Yüksek → Düşük)",
             "En Çok Yorum/Oy Alanlar",
             "Yayın Yılına Göre (Yeni → Eski)"
         ]
     )
 
-    min_imdb = st.slider("⭐ Minimum IMDb Puanı", 7.0, 9.5, 7.5, 0.1)
+    min_imdb = st.slider("⭐ Minimum IMDb Puanı", 1.0, 9.5, 6.5, 0.1)
 
     st.markdown("---")
     st.markdown("### 🗄️ Canlı Veritabanı Durumu")
@@ -568,57 +418,70 @@ with st.sidebar:
     toplam_oyuncu = pd.read_sql_query("SELECT COUNT(*) as c FROM Oyuncular", conn)["c"][0]
     toplam_oy = pd.read_sql_query("SELECT COUNT(*) as c FROM Puanlamalar", conn)["c"][0]
     liste_sayisi = pd.read_sql_query("SELECT COUNT(*) as c FROM IzlemeListesi", conn)["c"][0]
-    st.caption(f"• **Arşivdeki Film (1996–2026):** {toplam_film}")
-    st.caption(f"• **Kayıtlı Oyuncu Profili:** {toplam_oyuncu}")
+    st.caption(f"• **Arşivdeki Toplam Film:** {toplam_film:,}")
+    st.caption(f"• **Kayıtlı Oyuncu Profili:** {toplam_oyuncu:,}")
     st.caption(f"• **Toplam Yorum & Oy:** {toplam_oy}")
     st.caption(f"• **İzleme Listesindeki Film:** {liste_sayisi}")
 
-# --- HIZLI TÜR BUTONLARI ---
+# --- HIZLI TÜR BUTONLARI (İLK 11 TÜR) ---
 st.markdown("**🎯 Hızlı Kategori (Alt Dal) Seçimi:**")
-tur_kolonlari = st.columns(len(tum_turler))
-for idx, tur_adi in enumerate(tum_turler):
+hizli_turler = tum_turler[:11]
+tur_kolonlari = st.columns(len(hizli_turler))
+for idx, tur_adi in enumerate(hizli_turler):
     if tur_kolonlari[idx].button(tur_adi, key=f"btn_tur_{tur_adi}", use_container_width=True):
         secilen_tur = tur_adi
 
 # --- SEKMELER ---
 tab1, tab2, tab3, tab4, tab5 = st.tabs([
     "🍿 Film Arşivi & Oyuncu Profilleri",
-    "🤖 Akıllı Öneri Motoru",
+    "🤖 Bunları da Sevebilirsiniz (Öneri Motoru)",
     "📌 İzleme Listem",
     "➕ Yeni Film Ekle",
     "💻 SQL Sorgu Laboratuvarı"
 ])
 
 # ==========================================
-# SEKME 1: FİLM ARŞİVİ & TIKLANABİLİR OYUNCULAR
+# SEKME 1: FİLM ARŞİVİ (SAYFALAMA DESTEKLİ)
 # ==========================================
 with tab1:
-    sorgu = "SELECT * FROM vw_FilmDetaylari WHERE IMDbPuani >= ? AND YayinYili BETWEEN ? AND ?"
+    where_clauses = ["IMDbPuani >= ?", "YayinYili BETWEEN ? AND ?"]
     parametreler = [min_imdb, yil_araligi[0], yil_araligi[1]]
 
     if arama_metni.strip():
-        sorgu += " AND (Baslik LIKE ? OR Yonetmen LIKE ? OR Oyuncular LIKE ? OR Ozet LIKE ?)"
+        where_clauses.append("(Baslik LIKE ? OR Yonetmen LIKE ? OR Oyuncular LIKE ? OR Ozet LIKE ?)")
         aranan = f"%{arama_metni.strip()}%"
         parametreler.extend([aranan, aranan, aranan, aranan])
 
     if secilen_tur != "Tümü":
-        sorgu += " AND Turler LIKE ?"
+        where_clauses.append("Turler LIKE ?")
         parametreler.append(f"%{secilen_tur}%")
 
-    if "Site Puanına" in siralama_kriteri:
-        sorgu += " ORDER BY SitePuani DESC, IMDbPuani DESC"
-    elif "IMDb" in siralama_kriteri:
-        sorgu += " ORDER BY IMDbPuani DESC"
+    where_sql = " AND ".join(where_clauses)
+
+    if "IMDb" in siralama_kriteri:
+        order_sql = "ORDER BY IMDbPuani DESC, SitePuani DESC"
+    elif "Site Puanına" in siralama_kriteri:
+        order_sql = "ORDER BY SitePuani DESC, IMDbPuani DESC"
     elif "En Çok Yorum" in siralama_kriteri:
-        sorgu += " ORDER BY OySayisi DESC, SitePuani DESC"
+        order_sql = "ORDER BY OySayisi DESC, IMDbPuani DESC"
     else:
-        sorgu += " ORDER BY YayinYili DESC"
+        order_sql = "ORDER BY YayinYili DESC, IMDbPuani DESC"
 
-    filmler_df = pd.read_sql_query(sorgu, conn, params=parametreler)
+    # Toplam eşleşen film sayısını al ve sayfalama hesapla
+    toplam_sonuc = pd.read_sql_query(f"SELECT COUNT(*) as c FROM vw_FilmDetaylari WHERE {where_sql}", conn, params=parametreler)["c"][0]
+    SAYFA_BOYUTU = 20
+    toplam_sayfa = max(1, math.ceil(toplam_sonuc / SAYFA_BOYUTU))
+
+    p_col1, p_col2 = st.columns([3, 1])
+    with p_col1:
+        st.markdown(f"#### Bulunan Film: `{toplam_sonuc:,}` | Dönem: `{yil_araligi[0]}–{yil_araligi[1]}` | Kategori: `{secilen_tur}`")
+    with p_col2:
+        secilen_sayfa = st.number_input(f"📄 Sayfa (1 - {toplam_sayfa})", min_value=1, max_value=toplam_sayfa, value=1, step=1)
+
+    offset = (secilen_sayfa - 1) * SAYFA_BOYUTU
+    sorgu = f"SELECT * FROM vw_FilmDetaylari WHERE {where_sql} {order_sql} LIMIT ? OFFSET ?"
+    filmler_df = pd.read_sql_query(sorgu, conn, params=parametreler + [SAYFA_BOYUTU, offset])
     izleme_listesi_ids = set(pd.read_sql_query("SELECT FilmID FROM IzlemeListesi", conn)["FilmID"].tolist())
-
-    st.markdown(f"#### Gösterilen Film: `{len(filmler_df)}` | Dönem: `{yil_araligi[0]}–{yil_araligi[1]}` | Kategori: `{secilen_tur}`")
-    st.caption("💡 İpucu: Oyuncuların biyografisini, ödüllerini ve diğer filmlerini görmek için isimlerinin üzerine tıklayın.")
 
     if filmler_df.empty:
         st.warning("Seçili kriterlere uygun film bulunamadı. Sol menüden yıl aralığını veya filtreleri genişletebilirsiniz.")
@@ -627,9 +490,9 @@ with tab1:
         for index, row in filmler_df.iterrows():
             col = cols[index % 2]
             f_id = int(row["FilmID"])
-            turler_html = "".join([f'<span class="genre-pill">{t.strip()}</span>' for t in str(row["Turler"]).split(",")])
+            turler_html = "".join([f'<span class="genre-pill">{t.strip()}</span>' for t in str(row["Turler"]).split(",") if t and t != "None"])
             site_puan_gosterim = f"{row['SitePuani']:.2f} / 10" if row["SitePuani"] > 0 else "Henüz Oylanmadı"
-            oyuncu_listesi = [o.strip() for o in str(row["Oyuncular"]).split(",")] if row["Oyuncular"] else []
+            oyuncu_listesi = [o.strip() for o in str(row["Oyuncular"]).split(",") if o and o != "None"][:3]
 
             with col:
                 st.markdown(f"""
@@ -638,7 +501,7 @@ with tab1:
                         <span class="movie-title">{row['Baslik']} <span style="color:#71717a; font-size:0.95rem;">({row['YayinYili']})</span></span>
                         <span class="era-tag">{donem_etiketi(row['YayinYili'])}</span>
                     </div>
-                    <div class="movie-meta">🎥 Yönetmen: <strong>{row['Yonetmen']}</strong> • ⏱️ {row['SureDakika']} dk • 🌍 {row['Ulke']}</div>
+                    <div class="movie-meta">🎥 Yönetmen: <strong>{row['Yonetmen']}</strong> • ⏱️ {row['SureDakika']} dk</div>
                     <div class="badge-row">
                         <span class="badge-imdb">⭐ IMDb: {row['IMDbPuani']}</span>
                         <span class="badge-site">🔥 Bizim Site: {site_puan_gosterim}</span>
@@ -649,14 +512,12 @@ with tab1:
                 </div>
                 """, unsafe_allow_html=True)
 
-                # Tıklanabilir Oyuncu Butonları (Biyografi & Filmografi Pop-up Tetikleyici)
                 if oyuncu_listesi:
                     o_cols = st.columns(len(oyuncu_listesi))
                     for o_idx, o_adi in enumerate(oyuncu_listesi):
                         if o_cols[o_idx].button(f"🎭 {o_adi}", key=f"actor_{f_id}_{o_idx}", use_container_width=True):
                             oyuncu_detay_goster(o_adi)
 
-                # Kart Altı Etkileşim Çubuğu: İzleme Listesi + Canlı Yorum & Puanlama
                 c_btn, c_exp = st.columns([1, 2])
                 with c_btn:
                     if f_id in izleme_listesi_ids:
@@ -705,53 +566,97 @@ with tab1:
                                     st.rerun()
 
 # ==========================================
-# SEKME 2: AKILLI ÖNERİ MOTORU
+# SEKME 2: EN SON İZLEDİKLERİNİZE GÖRE ÖNERİ MOTORU
 # ==========================================
 with tab2:
-    st.markdown("### 🤖 İlişkisel Tür, Yönetmen & Oyuncu Tabanlı Öneri Motoru")
-    st.write("Seçtiğiniz filme ortak tür sayısına, aynı yönetmen/oyuncu eşleşmesine ve puan ağırlıklarına göre SQL üzerinden en yakın filmleri önerir.")
+    st.markdown("### 🤖 En Son İzlediğiniz Filmler Nelerdi?")
+    st.write("Son izlediğiniz 1–4 filmi seçin; SQL ilişkisel analiz motoru tür, yönetmen ve oyuncu ortaklıklarını hesaplayarak **'Bunları da Sevebilirsiniz'** listenizi çıkarsın.")
 
-    tum_filmler_list = pd.read_sql_query("SELECT FilmID, Baslik, YayinYili FROM Filmler ORDER BY Baslik", conn)
-    secenekler = {f"{r['Baslik']} ({r['YayinYili']})": r["FilmID"] for _, r in tum_filmler_list.iterrows()}
+    tum_filmler_list = pd.read_sql_query("SELECT FilmID, Baslik, YayinYili FROM Filmler ORDER BY IMDbPuani DESC, Baslik ASC", conn)
+    secenekler = {f"{r['Baslik']} ({r['YayinYili']})": int(r["FilmID"]) for _, r in tum_filmler_list.iterrows()}
 
-    secilen_film_etiket = st.selectbox("🎬 Referans Filmi Seçin:", list(secenekler.keys()))
-    secilen_id = secenekler[secilen_film_etiket]
+    secilen_film_etiketleri = st.multiselect(
+        "🎬 En son izlediğiniz filmleri arayıp seçin:",
+        options=list(secenekler.keys()),
+        default=list(secenekler.keys())[:2] if len(secenekler) >= 2 else None,
+        placeholder="Film adı yazın (Örn: Inception, The Dark Knight, Gladiator)..."
+    )
 
-    oneri_sorgusu = """
-    SELECT 
-        F.FilmID,
-        F.Baslik,
-        F.YayinYili,
-        Y.AdSoyad AS Yonetmen,
-        F.IMDbPuani,
-        F.SitePuani,
-        COUNT(DISTINCT FT2.TurID) AS OrtakTurSayisi,
-        F.Ozet,
-        CASE WHEN F.YonetmenID = (SELECT YonetmenID FROM Filmler WHERE FilmID = ?) THEN 14 ELSE 0 END AS YonetmenBonusu
-    FROM Filmler F
-    INNER JOIN FilmTurleri FT2 ON F.FilmID = FT2.FilmID
-    INNER JOIN FilmTurleri FT1 ON FT2.TurID = FT1.TurID
-    LEFT JOIN Yonetmenler Y ON F.YonetmenID = Y.YonetmenID
-    WHERE FT1.FilmID = ? AND F.FilmID <> ?
-    GROUP BY F.FilmID
-    ORDER BY (COUNT(DISTINCT FT2.TurID) * 25 + YonetmenBonusu + F.IMDbPuani * 2) DESC
-    LIMIT 4;
-    """
-    oneriler_df = pd.read_sql_query(oneri_sorgusu, conn, params=[secilen_id, secilen_id, secilen_id])
+    if not secilen_film_etiketleri:
+        st.info("👆 Öneri alabilmek için yukarıdan en az 1 izlediğiniz filmi seçin.")
+    else:
+        secilen_ids = [secenekler[etiket] for etiket in secilen_film_etiketleri]
+        placeholders = ",".join(["?"] * len(secilen_ids))
 
-    if not oneriler_df.empty:
-        st.success(f"**{secilen_film_etiket}** için veritabanı eşleşme skoruna göre önerilen filmler:")
+        profil_sorgusu = f"""
+        SELECT T.TurAdi, COUNT(*) AS Sayi
+        FROM FilmTurleri FT
+        JOIN Turler T ON FT.TurID = T.TurID
+        WHERE FT.FilmID IN ({placeholders})
+        GROUP BY T.TurAdi
+        ORDER BY Sayi DESC, T.TurAdi ASC
+        LIMIT 3;
+        """
+        profil_df = pd.read_sql_query(profil_sorgusu, conn, params=secilen_ids)
+        baskin_turler = ", ".join(profil_df["TurAdi"].tolist()) if not profil_df.empty else "Karma"
+
+        st.markdown(f"""
+        <div style="background: rgba(229,9,20,0.12); border: 1px solid rgba(229,9,20,0.4); border-left: 4px solid #e50914; padding: 12px 16px; border-radius: 10px; margin-bottom: 16px;">
+            <strong>🎯 SQL Zevk Profili Analiziniz:</strong> Seçtiğiniz {len(secilen_ids)} filme göre öne çıkan türleriniz: 
+            <span style="color:#ff4d57; font-weight:700;">{baskin_turler}</span>
+        </div>
+        """, unsafe_allow_html=True)
+
+        oneri_sorgusu = f"""
+        SELECT 
+            F.FilmID,
+            F.Baslik,
+            F.YayinYili,
+            Y.AdSoyad AS Yonetmen,
+            F.IMDbPuani,
+            F.SitePuani,
+            F.Ozet,
+            (SELECT COUNT(*) FROM FilmTurleri FT2 
+             WHERE FT2.FilmID = F.FilmID 
+               AND FT2.TurID IN (SELECT TurID FROM FilmTurleri WHERE FilmID IN ({placeholders}))) AS OrtakTurSayisi,
+            (SELECT COUNT(*) FROM FilmOyunculari FO2 
+             WHERE FO2.FilmID = F.FilmID 
+               AND FO2.OyuncuID IN (SELECT OyuncuID FROM FilmOyunculari WHERE FilmID IN ({placeholders}))) AS OrtakOyuncuSayisi,
+            CASE WHEN F.YonetmenID IN (SELECT YonetmenID FROM Filmler WHERE FilmID IN ({placeholders})) THEN 1 ELSE 0 END AS OrtakYonetmen
+        FROM Filmler F
+        LEFT JOIN Yonetmenler Y ON F.YonetmenID = Y.YonetmenID
+        WHERE F.FilmID NOT IN ({placeholders})
+          AND F.IMDbPuani >= 6.5
+        ORDER BY (OrtakTurSayisi * 22 + OrtakOyuncuSayisi * 18 + OrtakYonetmen * 20 + F.IMDbPuani * 3) DESC
+        LIMIT 6;
+        """
+        oneriler_df = pd.read_sql_query(oneri_sorgusu, conn, params=secilen_ids * 4)
+        izleme_listesi_ids_tab2 = set(pd.read_sql_query("SELECT FilmID FROM IzlemeListesi", conn)["FilmID"].tolist())
+
+        st.markdown("#### ✨ Bunları da Sevebilirsiniz")
         o_cols = st.columns(2)
         for idx, r in oneriler_df.iterrows():
-            eslesme_yuzdesi = min(99, int(55 + r["OrtakTurSayisi"] * 13 + r["YonetmenBonusu"]))
+            fid = int(r["FilmID"])
+            ham_skor = 54 + (r["OrtakTurSayisi"] * 10) + (r["OrtakOyuncuSayisi"] * 12) + (r["OrtakYonetmen"] * 14)
+            eslesme_yuzdesi = min(99, int(ham_skor))
+
+            nedenler = []
+            if r["OrtakTurSayisi"] > 0:
+                nedenler.append(f"{r['OrtakTurSayisi']} ortak tür")
+            if r["OrtakYonetmen"] > 0:
+                nedenler.append("aynı yönetmen")
+            if r["OrtakOyuncuSayisi"] > 0:
+                nedenler.append(f"{r['OrtakOyuncuSayisi']} ortak oyuncu")
+            neden_metni = " • ".join(nedenler) if nedenler else "Yüksek IMDb & Site Puanı"
+
             with o_cols[idx % 2]:
                 st.markdown(f"""
-                <div class="movie-card" style="margin-bottom:14px;">
+                <div class="movie-card" style="margin-bottom:8px;">
                     <div class="movie-header">
                         <span class="movie-title">{r['Baslik']} ({r['YayinYili']})</span>
                         <span style="background:#e50914; color:#fff; padding:3px 9px; border-radius:6px; font-size:0.78rem; font-weight:800;">%{eslesme_yuzdesi} Eşleşme</span>
                     </div>
-                    <div class="movie-meta">🎥 {r['Yonetmen']} • Ortak Tür: <strong>{r['OrtakTurSayisi']}</strong></div>
+                    <div class="movie-meta">🎥 {r['Yonetmen']} • 📌 Neden: <strong>{neden_metni}</strong></div>
                     <div class="badge-row">
                         <span class="badge-imdb">⭐ IMDb: {r['IMDbPuani']}</span>
                         <span class="badge-site">🔥 Site Puanı: {r['SitePuani']:.2f}</span>
@@ -760,8 +665,20 @@ with tab2:
                 </div>
                 """, unsafe_allow_html=True)
 
+                if fid in izleme_listesi_ids_tab2:
+                    st.button("✅ İzleme Listemde", key=f"rec_in_{fid}", disabled=True, use_container_width=True)
+                else:
+                    if st.button("➕ Bunları da İzle (Listeme Ekle)", key=f"rec_add_{fid}", use_container_width=True):
+                        cur = conn.cursor()
+                        cur.execute(
+                            "INSERT OR IGNORE INTO IzlemeListesi (FilmID, Durum, EklenmeTarihi) VALUES (?, ?, ?)",
+                            (fid, "İzlenecek", datetime.now().strftime("%Y-%m-%d %H:%M"))
+                        )
+                        conn.commit()
+                        st.rerun()
+
 # ==========================================
-# SEKME 3: İZLEME LİSTEM (WATCHLIST TABLOSU)
+# SEKME 3: İZLEME LİSTEM
 # ==========================================
 with tab3:
     st.markdown("### 📌 Kişisel İzleme Listem (`IzlemeListesi` Tablosu)")
@@ -775,7 +692,7 @@ with tab3:
     """, conn)
 
     if liste_df.empty:
-        st.info("İzleme listeniz şu an boş. **Film Arşivi** sekmesindeki kartların altından **➕ Listeme Ekle** butonuna basarak film ekleyebilirsiniz.")
+        st.info("İzleme listeniz şu an boş. Kartların altından **➕ Listeme Ekle** butonuna basarak film ekleyebilirsiniz.")
     else:
         toplam_dk = int(liste_df["Süre_Dk"].sum())
         st.markdown(f"**Listedeki Film Sayısı:** `{len(liste_df)}` • **Toplam İzleme Süresi:** `{toplam_dk} dakika (~{toplam_dk/60:.1f} saat)`")
@@ -793,12 +710,11 @@ with tab3:
 # SEKME 4: VERİTABANINA YENİ FİLM EKLE
 # ==========================================
 with tab4:
-    st.markdown("### ➕ Son 30 Yıl Arşivine Yeni Film Ekle")
-    st.caption("Bu form; `Yonetmenler`, `Oyuncular`, `Filmler`, `FilmTurleri` ve `FilmOyunculari` tablolarına ilişkisel kayıt ekler.")
+    st.markdown("### ➕ Arşive Yeni Film Ekle")
     with st.form("film_ekle_formu"):
         yeni_baslik = st.text_input("Film Adı", placeholder="Örn: Tenet")
         c1, c2, c3 = st.columns(3)
-        yeni_yil = c1.number_input("Yayın Yılı", 1996, 2026, 2020)
+        yeni_yil = c1.number_input("Yayın Yılı", 1920, 2026, 2020)
         yeni_sure = c2.number_input("Süre (Dakika)", 60, 300, 150)
         yeni_imdb = c3.number_input("IMDb Puanı", 1.0, 10.0, 8.0, 0.1)
         yeni_yonetmen = st.text_input("Yönetmen Adı", placeholder="Örn: Christopher Nolan")
@@ -807,7 +723,7 @@ with tab4:
         yeni_oyuncu = oc1.text_input("Başrol Oyuncusu", placeholder="Örn: John David Washington")
         yeni_oyuncu_yil = oc2.number_input("Oyuncu Doğum Yılı", 1930, 2015, 1984)
         yeni_oyuncu_ulke = oc3.text_input("Oyuncu Ülkesi", placeholder="Örn: ABD")
-        yeni_oyuncu_biyo = st.text_input("Oyuncu Kısa Biyografi (İsteğe Bağlı)", placeholder="Oyuncunun öne çıkan filmleri ve kariyeri...")
+        yeni_oyuncu_biyo = st.text_input("Oyuncu Kısa Biyografi (İsteğe Bağlı)")
 
         yeni_turler = st.multiselect("Film Türleri (Alt Dallar)", turler_df["TurAdi"].tolist(), default=["Aksiyon", "Bilim Kurgu"])
         yeni_ozet = st.text_area("Film Özeti", placeholder="Filmin kısa konusu...")
@@ -854,21 +770,25 @@ with tab4:
 with tab5:
     st.markdown("### 💻 Canlı SQL Sorgu Çalıştırıcı (`SELECT` Analiz Laboratuvarı)")
     hazir_sorgular = {
-        "1. Türlere Göre Film Sayısı ve Ortalama IMDb / Site Puanları (GROUP BY)": """SELECT T.TurAdi AS Kategori, COUNT(FT.FilmID) AS FilmSayisi, ROUND(AVG(F.IMDbPuani), 2) AS Ort_IMDb, ROUND(AVG(F.SitePuani), 2) AS Ort_SitePuani
+        "1. Türlere Göre Film Sayısı ve Ortalama IMDb Puanları (GROUP BY)": """SELECT T.TurAdi AS Kategori, COUNT(FT.FilmID) AS FilmSayisi, ROUND(AVG(F.IMDbPuani), 2) AS Ort_IMDb
 FROM Turler T
 LEFT JOIN FilmTurleri FT ON T.TurID = FT.TurID
 LEFT JOIN Filmler F ON FT.FilmID = F.FilmID
 GROUP BY T.TurAdi
-ORDER BY Ort_IMDb DESC;""",
-        "2. En Çok Yorum ve Oy Alan Filmler Sıralaması": """SELECT Baslik, YayinYili, IMDbPuani, SitePuani, OySayisi
-FROM Filmler
-ORDER BY OySayisi DESC, SitePuani DESC;""",
-        "3. Oyunculara Göre Film Kadrosu ve Biyografi Özeti (3 Tablolu JOIN)": """SELECT O.AdSoyad AS Oyuncu, O.Ulke, O.DogumYili, F.Baslik AS Film, F.YayinYili AS Yıl, Y.AdSoyad AS Yönetmen
+ORDER BY FilmSayisi DESC;""",
+        "2. En Çok Filmi Bulunan Yönetmenler (TOP 15)": """SELECT Y.AdSoyad AS Yönetmen, COUNT(F.FilmID) AS FilmSayisi, ROUND(AVG(F.IMDbPuani), 2) AS Ort_IMDb
+FROM Yonetmenler Y
+JOIN Filmler F ON Y.YonetmenID = F.YonetmenID
+WHERE Y.AdSoyad <> 'Bilinmeyen Yönetmen'
+GROUP BY Y.YonetmenID
+ORDER BY FilmSayisi DESC, Ort_IMDb DESC
+LIMIT 15;""",
+        "3. En Çok Filmde Oynayan Oyuncular (TOP 15)": """SELECT O.AdSoyad AS Oyuncu, COUNT(FO.FilmID) AS FilmSayisi
 FROM Oyuncular O
 JOIN FilmOyunculari FO ON O.OyuncuID = FO.OyuncuID
-JOIN Filmler F ON FO.FilmID = F.FilmID
-JOIN Yonetmenler Y ON F.YonetmenID = Y.YonetmenID
-ORDER BY O.AdSoyad;"""
+GROUP BY O.OyuncuID
+ORDER BY FilmSayisi DESC
+LIMIT 15;"""
     }
 
     secilen_hazir = st.selectbox("Hazır Analitik Sorgu Seçin:", list(hazir_sorgular.keys()))
@@ -883,6 +803,6 @@ ORDER BY O.AdSoyad;"""
             except Exception as e:
                 st.error(f"SQL Söz Dizimi Hatası: {e}")
         else:
-            st.error("Güvenlik nedeniyle bu laboratuvar ekranında yalnızca `SELECT` sorgularına izin verilmektedir.")
+            st.error("Güvenlik nedeniyle yalnızca `SELECT` sorgularına izin verilmektedir.")
 
 conn.close()
